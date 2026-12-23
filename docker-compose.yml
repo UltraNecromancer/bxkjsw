@@ -1,0 +1,91 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+# Quantiva Web Demo Stack (Next.js Frontend + FastAPI Backend + Standalone Qdrant)
+# Spin up with: docker compose up --build
+# Existing named volumes (quantiva_data, qdrant_data) are preserved across restarts;
+# never run `docker compose down -v` unless you intend to wipe local demo data.
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "${QDRANT_BIND_HOST:-127.0.0.1}:${QDRANT_PORT:-6333}:6333"
+      - "${QDRANT_BIND_HOST:-127.0.0.1}:${QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      # Set BACKEND_PORT=0 to map an ephemeral host port while keeping internal port 8000.
+      - "${BACKEND_PORT:-8000}:8000"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      QUANTIVA_SERVER_MODE: web
+      QUANTIVA_DATA_DIR: /data
+      HOST: 0.0.0.0
+      PORT: "8000"
+      # Set QDRANT_MODE=embedded to store vectors on quantiva_data without calling the qdrant container.
+      QDRANT_MODE: ${QDRANT_MODE:-remote}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QUANTIVA_IPC_TOKEN: ${QUANTIVA_IPC_TOKEN:-quantiva-web-demo-token}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      COHERE_API_KEY: ${COHERE_API_KEY:-}
+      JINA_API_KEY: ${JINA_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - quantiva_data:/data
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4)",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 25s
+      retries: 12
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        BACKEND_URL: ${BACKEND_URL:-http://backend:8000}
+        NEXT_PUBLIC_WEB_DEMO: "true"
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+        NEXT_PUBLIC_DESKTOP_TOKEN: ${QUANTIVA_IPC_TOKEN:-quantiva-web-demo-token}
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  quantiva_data:
+  qdrant_data:

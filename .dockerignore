@@ -1,0 +1,16 @@
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.venv
+**/node_modules
+**/.next
+**/out
+backend/dist
+backend/build
+src-tauri/target
+**/__pycache__
+**/.pytest_cache
+**/*.py[cod]
+Quantiva_Technical_Audit_Report.md
+quantiva_learn
